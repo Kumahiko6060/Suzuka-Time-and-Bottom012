@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Track-Master HR Monitor</title>
+    <style>
+        :root { --bg: #0a0a0a; --active: #00ff41; --stop: #ff3e3e; --info: #00e5ff; }
+        body { background: var(--bg); color: #fff; font-family: 'Helvetica Neue', Arial, sans-serif; margin: 0; overflow: hidden; text-align: center; }
+        
+        /* 画面上部：システム名とステータス */
+        .header { height: 15vh; border-bottom: 2px solid #333; display: flex; flex-direction: column; justify-content: center; }
+        .system-name { font-size: 1.2rem; letter-spacing: 0.3rem; color: #888; font-weight: bold; }
+        #stat { font-size: 1.5rem; font-weight: bold; margin-top: 5px; color: var(--stop); }
+
+        /* 中央：巨大スピード表示 */
+        .main-display { height: 50vh; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        #spd { font-size: 28vw; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; color: var(--active); }
+        .unit { font-size: 5vw; color: #555; margin-top: -10px; }
+
+        /* 下部：操作とログ */
+        .footer { height: 35vh; display: flex; flex-direction: column; justify-content: space-around; padding: 10px; box-sizing: border-box; }
+        .btn { width: 100%; height: 80px; font-size: 1.8rem; font-weight: bold; border-radius: 15px; border: none; cursor: pointer; color: #fff; text-transform: uppercase; }
+        #con { background: linear-gradient(145deg, #333, #111); border: 1px solid #444; }
+        #con.connected { background: var(--info); color: #000; }
+        
+        .counter-box { font-size: 1.2rem; color: #888; background: #1a1a1a; padding: 15px; border-radius: 10px; }
+        #log-count { color: var(--info); font-weight: bold; font-family: monospace; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="system-name">TRACK-MASTER HR</div>
+        <div id="stat">DISCONNECTED</div>
+    </div>
+
+    <div class="main-display">
+        <div id="spd">0</div>
+        <div class="unit">km/h</div>
+    </div>
+
+    <div class="footer">
+        <div class="counter-box">
+            TRANSMITTED: <span id="log-count">0000</span> LINES
+        </div>
+        <button id="con" class="btn">CONNECT SENSOR</button>
+    </div>
+
+    <script>
+    // クォーテーションの中にあなたのURLを正しく入れました
+    const GAS_URL = "https://script.google.com/macros/s/AKfycbyNIzYchHg_J0obGf2vFYR3f-81mp6s31vteG7-KYt0WbEORWmrnZZLaKxVp-lvzZeL/exec"; 
+    let bluetoothDevice = null;
+    let totalLines = 0;
+
+        async function connect() {
+            const statEl = document.getElementById('stat');
+            const conBtn = document.getElementById('con');
+            
+            try {
+                statEl.innerText = "SEARCHING...";
+                bluetoothDevice = await navigator.bluetooth.requestDevice({
+                    filters: [{name: "M5_PRO"}],
+                    optionalServices: ["4fafc201-1fb5-459e-8fcc-c5c9c331914b"]
+                });
+                
+                const server = await bluetoothDevice.gatt.connect();
+                const service = await server.getPrimaryService("4fafc201-1fb5-459e-8fcc-c5c9c331914b");
+                const char = await service.getCharacteristic("beb5483e-36e1-4688-b7f5-ea07361b26a8");
+                
+                await char.startNotifications();
+                statEl.innerText = "READY (80km/h AUTO)";
+                statEl.style.color = "#00e5ff";
+                conBtn.innerText = "SENSOR ACTIVE";
+                conBtn.classList.add('connected');
+
+                char.addEventListener('characteristicvaluechanged', (e) => {
+                    const val = new TextDecoder().decode(e.target.value);
+                    const lines = val.trim().split('\n');
+                    const lastSpeed = Math.round(lines[lines.length-1].split(',')[2]);
+                    
+                    // スピード更新
+                    document.getElementById('spd').innerText = lastSpeed;
+                    
+                    // 送信中表示
+                    statEl.innerText = "STREAMING...";
+                    statEl.style.color = "#00ff41";
+
+                    // GAS送信
+                    fetch(GAS_URL, {method: "POST", mode: "no-cors", body: val});
+                    
+                    // カウント更新
+                    totalLines += lines.length;
+                    document.getElementById('log-count').innerText = totalLines.toString().padStart(4, '0');
+                });
+
+                bluetoothDevice.addEventListener('gattserverdisconnected', () => {
+                    location.reload();
+                });
+
+            } catch (err) {
+                statEl.innerText = "ERROR: " + err;
+                statEl.style.color = "#ff3e3e";
+            }
+        }
+
+        document.getElementById('con').onclick = connect;
+    </script>
+</body>
+</html>
